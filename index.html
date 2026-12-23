@@ -88,17 +88,29 @@
     $('banner').className = type;
   }
 
+  // ID Token มีอายุจำกัด: ล้างของเก่าแล้วขอใหม่ (ลองอัตโนมัติครั้งเดียว กันวนซ้ำ)
+  function renewLogin() {
+    if (sessionStorage.getItem('renewed')) {
+      throw new Error('Token หมดอายุ กรุณาปิดหน้านี้ แล้วกดลิงก์ในกลุ่มใหม่');
+    }
+    sessionStorage.setItem('renewed', '1');
+    liff.logout();
+    if (liff.isInClient()) location.reload();
+    else liff.login({ redirectUri: location.href });
+    throw new Error('กำลังเข้าสู่ระบบใหม่...');
+  }
+
   async function api(action, extra = {}) {
+    const decoded = liff.getDecodedIDToken();
+    if (decoded && decoded.exp * 1000 < Date.now() + 60000) renewLogin();
     const res = await fetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ action, id_token: liff.getIDToken(), ...extra })
     });
     const json = await res.json();
-    if (json.error === 'INVALID_TOKEN') {
-      liff.logout();
-      liff.login({ redirectUri: location.href });
-    }
+    if (json.error === 'INVALID_TOKEN') renewLogin();
+    if (json.ok) sessionStorage.removeItem('renewed');
     if (!json.ok) throw new Error(json.message || json.error);
     return json;
   }
